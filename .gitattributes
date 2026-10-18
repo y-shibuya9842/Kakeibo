@@ -1,0 +1,2 @@
+# The generated bundle contains third-party template strings with intentional whitespace.
+app.js whitespace=-blank-at-eol
