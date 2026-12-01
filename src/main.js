@@ -9,6 +9,8 @@ const state = {
   view: 'home',
   currentMonth: new Date().toISOString().slice(0,7),
   historyCategory: 'すべて',
+  historySelectedDay: null,
+  historyVisibleMonths: [0,1,2],
   graphYear: new Date().getFullYear(),
   graphCategory: 'すべて',
   graphSelectedMonth: new Date().getMonth()+1,
@@ -132,15 +134,102 @@ function renderHistory(items){
   setHeader('履歴','月別・カテゴリ別に支出を確認');
   const filtered=items.filter(x=>x.date.startsWith(state.currentMonth)&&(state.historyCategory==='すべて'||x.category===state.historyCategory));
   const total=monthSum(items,state.currentMonth,state.historyCategory);
+  const previous=shiftMonth(state.currentMonth,-1);
+  const difference=total-monthSum(items,previous,state.historyCategory);
+  const subject=state.historyCategory==='すべて'?'支出':state.historyCategory;
+  const comparison=historyComparisonSeries(items);
   const groups={}; filtered.forEach(x=>(groups[x.date]??=[]).push(x));
   main.innerHTML=`
-    <section class="card summary-card"><div class="row"><button class="link-btn" id="hPrev">‹</button><div class="month-label">${monthText(state.currentMonth)}</div><button class="link-btn" id="hNext">›</button></div><div class="eyebrow" style="margin-top:16px">合計</div><div class="big-amount">${yen(total)}</div></section>
-    <section class="section"><div class="chips">${['すべて',...CATEGORIES].map(c=>`<button class="chip ${state.historyCategory===c?'active':''}" data-cat="${c}">${c}</button>`).join('')}</div></section>
-    <section class="section">${Object.keys(groups).length?Object.entries(groups).map(([date,list])=>`<div class="group-title">${date.replaceAll('-','/')}</div><div class="card list">${list.map(expenseRow).join('')}</div>`).join(''):'<div class="card empty">この条件の支出はありません</div>'}</section>`;
-  document.getElementById('hPrev').onclick=()=>{state.currentMonth=shiftMonth(state.currentMonth,-1);render();};
-  document.getElementById('hNext').onclick=()=>{state.currentMonth=shiftMonth(state.currentMonth,1);render();};
+    <section class="card summary-card history-summary"><div class="row"><button class="link-btn" id="hPrev" aria-label="前の月">‹</button><div class="month-label">${monthText(state.currentMonth)}</div><button class="link-btn" id="hNext" aria-label="次の月">›</button></div><div class="eyebrow" style="margin-top:16px">${state.historyCategory==='すべて'?'合計':`${state.historyCategory}の合計`}</div><div class="big-amount">${yen(total)}</div><div class="history-change">${monthText(previous)}より ${difference===0?'±':difference>0?'+':'−'}${yen(Math.abs(difference))}</div></section>
+    <section class="section" aria-label="カテゴリ"><div class="chips">${['すべて',...CATEGORIES].map(c=>`<button class="chip ${state.historyCategory===c?'active':''}" data-cat="${c}" aria-pressed="${state.historyCategory===c}">${c}</button>`).join('')}</div></section>
+    <section class="section" aria-labelledby="historyComparisonHeading">
+      <div class="section-head"><h2 id="historyComparisonHeading">月ごとの支出を比較</h2></div>
+      <div class="card history-comparison-card">
+        <h3>1日からの累計支出</h3>
+        <p class="history-comparison-description">横軸は日付、縦軸はその日までに使った合計金額です。</p>
+        <div class="history-legend" aria-label="表示する月を選択">${comparison.map((month,index)=>`<button type="button" class="history-legend-button" data-comparison-month="${index}" aria-pressed="${state.historyVisibleMonths.includes(index)}" style="--series:${month.color}"><span class="history-legend-dot"></span>${month.label}</button>`).join('')}</div>
+        <svg id="historyComparisonChart" class="history-comparison-chart" viewBox="0 0 360 260" role="img" aria-label="${comparison.map(month=>month.label).join('・')}の${subject}の累計を日付ごとに比較した折れ線グラフ"></svg>
+        <p class="history-chart-hint">グラフ上の日付を押すと、その時点の金額を表示します</p>
+        <div class="history-day-readout" aria-live="polite"><h3 id="historySelectedDay"></h3><div class="history-day-values" id="historyDayValues"></div></div>
+        <p class="history-insight"><span class="history-insight-mark" aria-hidden="true">i</span><span>${difference===0?`この月と前月の${subject}は同じ金額です。`:`この月の${subject}は前月より ${yen(Math.abs(difference))} ${difference>0?'多く':'少なく'}使っています。`}</span></p>
+      </div>
+    </section>
+    <section class="section" aria-labelledby="historyDetailHeading"><div class="section-head"><h2 id="historyDetailHeading">${Number(state.currentMonth.slice(5))}月の${state.historyCategory==='すべて'?'':`${state.historyCategory}の`}明細</h2></div>${Object.keys(groups).length?Object.entries(groups).map(([date,list])=>`<div class="group-title">${date.replaceAll('-','/')}</div><div class="card list">${list.map(expenseRow).join('')}</div>`).join(''):'<div class="card empty">この条件の支出はありません</div>'}</section>`;
+  document.getElementById('hPrev').onclick=()=>{state.currentMonth=shiftMonth(state.currentMonth,-1);state.historySelectedDay=null;render();};
+  document.getElementById('hNext').onclick=()=>{state.currentMonth=shiftMonth(state.currentMonth,1);state.historySelectedDay=null;render();};
   main.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{state.historyCategory=b.dataset.cat;render();});
   main.querySelectorAll('.expense-row').forEach(b=>b.onclick=()=>renderExpenseForm(b.dataset.id));
+  main.querySelectorAll('[data-comparison-month]').forEach(b=>b.onclick=()=>{
+    const index=Number(b.dataset.comparisonMonth);
+    state.historyVisibleMonths=state.historyVisibleMonths.includes(index)?state.historyVisibleMonths.filter(i=>i!==index):[...state.historyVisibleMonths,index];
+    drawHistoryComparison(comparison);
+  });
+  drawHistoryComparison(comparison);
+}
+
+function historyComparisonSeries(items){
+  const now=new Date();
+  const current=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
+  const colors=['#15958c','#5686c5','#df8c56'];
+  return colors.map((color,index)=>{
+    const ym=shiftMonth(state.currentMonth,-index);
+    const [year,month]=ym.split('-').map(Number);
+    const days=new Date(year,month,0).getDate();
+    const monthItems=items.filter(x=>x.date.startsWith(ym));
+    const lastRecordedDay=monthItems.reduce((latest,x)=>Math.max(latest,Number(x.date.slice(8,10))),0);
+    const end=ym<current?days:Math.min(days,Math.max(ym===current?now.getDate():0,lastRecordedDay));
+    const daily=Array(days+1).fill(0);
+    monthItems.forEach(x=>{ if(state.historyCategory==='すべて'||x.category===state.historyCategory) daily[Number(x.date.slice(8,10))]+=Number(x.amount); });
+    let total=0;
+    const cumulative=Array.from({length:end},(_,day)=>total+=daily[day+1]);
+    return {label:`${year}年${month}月`,color,end,cumulative};
+  });
+}
+
+function drawHistoryComparison(series){
+  const chart=document.getElementById('historyComparisonChart');
+  const selected=state.historySelectedDay??Math.min(30,series[0].end||30);
+  const maxTotal=Math.max(0,...series.map(month=>month.cumulative[month.cumulative.length-1]||0));
+  const max=Math.max(10000,Math.ceil(maxTotal/20000)*20000);
+  const left=40,right=346,top=18,bottom=214;
+  const x=day=>left+(day-1)*(right-left)/30;
+  const y=value=>bottom-value/max*(bottom-top);
+  const label=value=>value===0?'0':value>=10000?`${value/10000}万`:`${value/1000}千`;
+  const line=month=>month.cumulative.map((value,day)=>`${day?'L':'M'} ${x(day+1).toFixed(1)} ${y(value).toFixed(1)}`).join(' ');
+  let svg='<defs><linearGradient id="historyCurrentArea" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#20a39e" stop-opacity=".18"/><stop offset="1" stop-color="#20a39e" stop-opacity="0"/></linearGradient></defs>';
+  for(let i=0;i<=5;i++){
+    const value=max*i/5,yy=y(value);
+    svg+=`<line class="history-chart-grid" x1="${left}" x2="${right}" y1="${yy}" y2="${yy}"/><text class="history-chart-axis" x="34" y="${yy+4}" text-anchor="end">${label(value)}</text>`;
+  }
+  [1,5,10,15,20,25,30].forEach(day=>svg+=`<text class="history-chart-axis" x="${x(day)}" y="240" text-anchor="middle">${day}</text>`);
+  svg+='<text class="history-chart-axis" x="346" y="256" text-anchor="end">日</text>';
+  if(state.historyVisibleMonths.includes(0)&&series[0].end){
+    const current=series[0];
+    svg+=`<path class="history-chart-area" d="${line(current)} L ${x(current.end)} ${bottom} L ${x(1)} ${bottom} Z"/>`;
+  }
+  [...series].reverse().forEach(month=>{
+    const index=series.indexOf(month);
+    if(state.historyVisibleMonths.includes(index)&&month.end) svg+=`<path class="history-chart-path" d="${line(month)}" stroke="${month.color}"/>`;
+  });
+  svg+=`<line class="history-chart-guide" x1="${x(selected)}" x2="${x(selected)}" y1="${top}" y2="${bottom}"/>`;
+  series.forEach((month,index)=>{
+    if(state.historyVisibleMonths.includes(index)&&selected<=month.end) svg+=`<circle class="history-chart-point" cx="${x(selected)}" cy="${y(month.cumulative[selected-1])}" r="6" fill="${month.color}"/>`;
+  });
+  for(let day=1;day<=31;day++) svg+=`<rect class="history-chart-hit" data-day="${day}" x="${x(day)-8}" y="${top}" width="16" height="${bottom-top}" tabindex="0" role="button" aria-label="${day}日を表示"/>`;
+  chart.innerHTML=svg;
+  chart.querySelectorAll('[data-day]').forEach(hit=>{
+    const select=restoreFocus=>{
+      const day=Number(hit.dataset.day);
+      state.historySelectedDay=day;
+      drawHistoryComparison(series);
+      if(restoreFocus) chart.querySelector(`[data-day="${day}"]`)?.focus();
+    };
+    hit.addEventListener('click',()=>select(false));
+    hit.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(true);}});
+  });
+  document.getElementById('historySelectedDay').textContent=`${selected}日時点の累計`;
+  document.getElementById('historyDayValues').innerHTML=series.map((month,index)=>state.historyVisibleMonths.includes(index)?`<div class="history-day-value" style="--series:${month.color}"><span>${month.label}</span><strong>${selected<=month.end?yen(month.cumulative[selected-1]):'—'}</strong></div>`:'').join('')||'<span>表示する月を選択してください</span>';
+  main.querySelectorAll('[data-comparison-month]').forEach(b=>b.setAttribute('aria-pressed',String(state.historyVisibleMonths.includes(Number(b.dataset.comparisonMonth)))));
 }
 
 function renderGraph(items){
@@ -156,7 +245,7 @@ function renderGraph(items){
   document.getElementById('gNext').onclick=()=>{state.graphYear++;render();};
   main.querySelectorAll('[data-gcat]').forEach(b=>b.onclick=()=>{state.graphCategory=b.dataset.gcat;render();});
   drawChart(values,max,selected);
-  document.getElementById('openSelectedMonth').onclick=()=>{ state.currentMonth=`${state.graphYear}-${String(state.graphSelectedMonth).padStart(2,'0')}`; state.historyCategory=state.graphCategory; setView('history'); };
+  document.getElementById('openSelectedMonth').onclick=()=>{ state.currentMonth=`${state.graphYear}-${String(state.graphSelectedMonth).padStart(2,'0')}`; state.historyCategory=state.graphCategory; state.historySelectedDay=null; setView('history'); };
 }
 
 function drawChart(values,max,selected){

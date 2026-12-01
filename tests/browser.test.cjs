@@ -96,5 +96,37 @@ test('ログイン、旧データ移行、削除後の再移行、復元エラ�
     assert.deepEqual(errors,[]);
     const local=await page.evaluate(()=>new Promise((resolve,reject)=>{ const request=indexedDB.open('kakeibo-db'); request.onsuccess=()=>{ const get=request.result.transaction('expenses').objectStore('expenses').getAll(); get.onsuccess=()=>resolve(get.result); get.onerror=reject; }; request.onerror=reject; }));
     assert.deepEqual(local,[legacy]);
+
+    const currentMonth=rows[0].date.slice(0,7);
+    const previousDate=new Date(`${currentMonth}-01T00:00:00Z`);
+    previousDate.setUTCMonth(previousDate.getUTCMonth()-1);
+    const previousMonth=previousDate.toISOString().slice(0,7);
+    rows.push(
+      {id:'current-food',title:'食費サンプル',amount:1200,category:'食費',date:`${currentMonth}-01`,memo:'',created_at:new Date().toISOString()},
+      {id:'current-travel',title:'交通サンプル',amount:800,category:'交通費',date:`${currentMonth}-05`,memo:'',created_at:new Date().toISOString()},
+      {id:'previous-food',title:'前月の食費',amount:400,category:'食費',date:`${previousMonth}-01`,memo:'',created_at:new Date().toISOString()},
+      {id:'previous-travel',title:'前月の交通費',amount:200,category:'交通費',date:`${previousMonth}-05`,memo:'',created_at:new Date().toISOString()}
+    );
+    await page.getByRole('button',{name:'履歴',exact:true}).click();
+    await page.locator('#historyComparisonChart .history-chart-path').first().waitFor({state:'attached'});
+    assert.match(await page.locator('.history-summary .big-amount').innerText(),/2,500/);
+    const allPath=await page.locator('#historyComparisonChart .history-chart-path').last().getAttribute('d');
+    await page.getByRole('button',{name:'食費',exact:true}).click();
+    await page.locator('.history-summary .eyebrow').getByText('食費の合計').waitFor();
+    assert.match(await page.locator('.history-summary .big-amount').innerText(),/1,700/);
+    assert.notEqual(await page.locator('#historyComparisonChart .history-chart-path').last().getAttribute('d'),allPath);
+    assert.equal(await page.locator('.expense-row').filter({hasText:'交通サンプル'}).count(),0);
+    await page.locator('[data-comparison-month="2"]').click();
+    assert.equal(await page.locator('#historyComparisonChart .history-chart-path').count(),2);
+    await page.locator('#historyComparisonChart [data-day="1"]').click();
+    assert.equal(await page.locator('#historySelectedDay').innerText(),'1日時点の累計');
+    await page.setViewportSize({width:320,height:700});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.getByRole('button',{name:'前の月'}).click();
+    await page.locator('.history-summary .month-label').getByText(`${previousDate.getUTCFullYear()}年${previousDate.getUTCMonth()+1}月`).waitFor();
+    assert.match(await page.locator('.history-summary .big-amount').innerText(),/400/);
+    await page.getByRole('button',{name:'グラフ',exact:true}).click();
+    await page.locator('.bar').first().waitFor();
+    assert.deepEqual(errors,[]);
   } finally { await browser.close(); await new Promise(resolve=>server.close(resolve)); }
 });
