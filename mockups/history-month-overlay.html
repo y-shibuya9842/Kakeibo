@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>履歴の月別比較 ― 家計簿 画面イメージ</title>
+  <link rel="stylesheet" href="../style.css" />
+  <style>
+    .preview-note { max-width:640px; margin:14px auto 0; padding:0 16px; color:#657386; font-size:12px; }
+    .preview-note span { display:inline-block; padding:6px 10px; border-radius:999px; background:#e8eef2; }
+    .history-summary { padding:18px; }
+    .history-summary .big-amount { line-height:1.15; }
+    .summary-change { margin-top:10px; color:var(--primary-dark); font-size:13px; font-weight:700; }
+    .comparison-card { padding:18px 16px 16px; }
+    .comparison-title { margin:0; font-size:16px; }
+    .comparison-description { margin:5px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
+    .legend { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
+    .legend-button { display:inline-flex; align-items:center; gap:7px; padding:8px 11px; border:1px solid var(--line); border-radius:999px; background:#fff; color:var(--text); font-size:12px; font-weight:700; }
+    .legend-button[aria-pressed="false"] { color:#8792a2; background:#f7f9fa; }
+    .legend-button[aria-pressed="false"] .legend-dot { opacity:.35; }
+    .legend-button:focus-visible { outline:3px solid rgba(32,163,158,.3); outline-offset:2px; }
+    .legend-dot { width:9px; height:9px; border-radius:50%; background:var(--series); }
+    .chart-frame { position:relative; margin:16px -7px 0; }
+    .comparison-chart { display:block; width:100%; height:auto; }
+    .chart-grid { stroke:#e5ebef; stroke-width:1; stroke-dasharray:4 5; }
+    .chart-axis { fill:#7b8596; font-size:11px; }
+    .chart-path { fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+    .chart-area { fill:url(#currentArea); }
+    .chart-guide { stroke:#9da9b4; stroke-width:1; stroke-dasharray:4 4; }
+    .chart-point { stroke:white; stroke-width:3; }
+    .chart-hit { fill:transparent; cursor:crosshair; }
+    .chart-hint { margin:3px 0 0; text-align:center; color:var(--muted); font-size:11px; }
+    .day-readout { margin-top:16px; padding:14px; border:1px solid #dcece9; border-radius:16px; background:#f6fbfa; }
+    .day-readout h3 { margin:0 0 10px; font-size:13px; }
+    .day-values { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+    .day-value { min-width:0; padding-left:9px; border-left:3px solid var(--series); }
+    .day-value span { display:block; color:#687587; font-size:11px; }
+    .day-value strong { display:block; margin-top:3px; font-size:15px; letter-spacing:-.03em; white-space:nowrap; }
+    .insight { display:flex; align-items:flex-start; gap:9px; margin:14px 2px 0; color:#496475; font-size:12px; line-height:1.5; }
+    .insight-mark { display:grid; place-items:center; flex:none; width:19px; height:19px; border-radius:50%; background:#e4f4f1; color:var(--primary-dark); font-size:12px; font-weight:800; }
+    .expense-row { cursor:default; }
+    .mock-nav .nav-item { cursor:default; }
+    @media (max-width:390px) {
+      .comparison-card { padding:16px 12px; }
+      .day-readout { padding:12px 10px; }
+      .day-values { gap:5px; }
+      .day-value { padding-left:6px; }
+      .day-value strong { font-size:13px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div>
+        <h1>履歴</h1>
+        <p>月別・カテゴリ別に支出を確認</p>
+      </div>
+    </header>
+
+    <p class="preview-note"><span>画面イメージ · 金額はサンプルです</span></p>
+
+    <main class="main">
+      <section class="card summary-card history-summary" aria-label="対象月の合計">
+        <div class="row"><span class="link-btn" aria-hidden="true">‹</span><div class="month-label">2026年11月</div><span class="link-btn" aria-hidden="true">›</span></div>
+        <div class="eyebrow" id="summaryLabel" style="margin-top:16px">合計</div>
+        <div class="big-amount" id="monthTotal">¥72,480</div>
+        <div class="summary-change" id="monthChange">10月より +¥8,200</div>
+      </section>
+
+      <section class="section" aria-label="カテゴリ">
+        <div class="chips">
+          <button type="button" class="chip active category-button" data-category="すべて" aria-pressed="true">すべて</button>
+          <button type="button" class="chip category-button" data-category="食費" aria-pressed="false">食費</button>
+          <button type="button" class="chip category-button" data-category="交通費" aria-pressed="false">交通費</button>
+          <button type="button" class="chip category-button" data-category="日用品" aria-pressed="false">日用品</button>
+          <button type="button" class="chip category-button" data-category="娯楽" aria-pressed="false">娯楽</button>
+          <button type="button" class="chip category-button" data-category="固定費" aria-pressed="false">固定費</button>
+          <button type="button" class="chip category-button" data-category="その他" aria-pressed="false">その他</button>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="comparisonHeading">
+        <div class="section-head"><h2 id="comparisonHeading">月ごとの支出を比較</h2></div>
+        <div class="card comparison-card">
+          <h3 class="comparison-title">1日からの累計支出</h3>
+          <p class="comparison-description">横軸は日付、縦軸はその日までに使った合計金額です。</p>
+          <div class="legend" aria-label="表示する月を選択">
+            <button type="button" class="legend-button" data-month="nov" aria-pressed="true" style="--series:#15958c"><span class="legend-dot"></span>11月</button>
+            <button type="button" class="legend-button" data-month="oct" aria-pressed="true" style="--series:#5686c5"><span class="legend-dot"></span>10月</button>
+            <button type="button" class="legend-button" data-month="sep" aria-pressed="true" style="--series:#df8c56"><span class="legend-dot"></span>9月</button>
+          </div>
+          <div class="chart-frame">
+            <svg id="comparisonChart" class="comparison-chart" viewBox="0 0 360 260" role="img" aria-label="2026年9月から11月の累計支出を日付ごとに比較した折れ線グラフ"></svg>
+          </div>
+          <p class="chart-hint">グラフ上の日付を押すと、その時点の金額を表示します</p>
+          <div class="day-readout" aria-live="polite">
+            <h3 id="selectedDay">30日時点の累計</h3>
+            <div class="day-values" id="dayValues"></div>
+          </div>
+          <p class="insight"><span class="insight-mark" aria-hidden="true">i</span><span id="insightText">月末で比べると、11月は10月より ¥8,200 多く使っています。</span></p>
+        </div>
+      </section>
+
+      <section class="section" aria-labelledby="detailHeading">
+        <div class="section-head"><h2 id="detailHeading">11月の明細</h2><span class="link-btn">すべて見る</span></div>
+        <div id="detailList"></div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav mock-nav" aria-label="メインメニューの画面イメージ">
+      <span class="nav-item"><span class="nav-icon">⌂</span><span>ホーム</span></span>
+      <span class="nav-item active"><span class="nav-icon">▤</span><span>履歴</span></span>
+      <span class="nav-item"><span class="nav-icon">▥</span><span>グラフ</span></span>
+      <span class="nav-item"><span class="nav-icon">⚙</span><span>設定</span></span>
+    </nav>
+  </div>
+
+  <script>
+    const series = [
+      {
+        id:'nov', label:'11月', color:'#15958c', last:30,
+        expenses:{1:5200,3:2600,5:3400,6:4900,8:2800,10:5600,11:2200,13:4100,15:6200,17:1400,19:3400,21:4800,22:3100,24:5400,26:2600,28:2480,29:5300,30:7000},
+        categories:{1:'固定費',3:'食費',5:'食費',6:'日用品',8:'交通費',10:'食費',11:'交通費',13:'日用品',15:'固定費',17:'その他',19:'食費',21:'日用品',22:'交通費',24:'食費',26:'その他',28:'食費',29:'娯楽',30:'食費'},
+        titles:{28:'スーパー',29:'週末のお出かけ',30:'食料品'}
+      },
+      {
+        id:'oct', label:'10月', color:'#5686c5', last:31,
+        expenses:{1:4800,3:3200,5:2600,7:3800,9:4200,11:2600,13:5300,15:3600,17:2400,19:5100,21:3300,23:2800,25:3900,27:4200,29:2480,30:4000,31:6000},
+        categories:{1:'固定費',3:'食費',5:'交通費',7:'日用品',9:'食費',11:'その他',13:'固定費',15:'食費',17:'交通費',19:'娯楽',21:'食費',23:'日用品',25:'食費',27:'娯楽',29:'その他',30:'食費',31:'固定費'}
+      },
+      {
+        id:'sep', label:'9月', color:'#df8c56', last:30,
+        expenses:{1:5800,2:2800,4:6000,6:4500,8:5300,10:4700,12:6200,14:3500,16:5700,18:2600,20:6100,22:4100,24:4800,26:6900,28:5500,30:7430},
+        categories:{1:'固定費',2:'食費',4:'娯楽',6:'食費',8:'日用品',10:'交通費',12:'固定費',14:'食費',16:'娯楽',18:'その他',20:'食費',22:'交通費',24:'日用品',26:'食費',28:'固定費',30:'娯楽'}
+      }
+    ];
+    const icons = {'食費':'🍽️','交通費':'🚃','日用品':'🧴','娯楽':'🎮','固定費':'🏠','その他':'🧾'};
+    const defaultTitles = {'食費':'食料品','交通費':'交通','日用品':'日用品','娯楽':'お出かけ','固定費':'定期支払い','その他':'その他の支出'};
+    const yen = value => '¥' + value.toLocaleString('ja-JP');
+    for (const month of series) {
+      month.entries = Object.entries(month.expenses).map(([day, amount]) => ({
+        day:Number(day), amount, category:month.categories[day], title:month.titles?.[day] || defaultTitles[month.categories[day]]
+      }));
+    }
+    const visible = new Set(series.map(month => month.id));
+    let selectedDay = 30;
+    let selectedCategory = 'すべて';
+    const chart = document.getElementById('comparisonChart');
+    const left = 40, right = 346, plotTop = 18, bottom = 214;
+    const x = day => left + (day - 1) * (right - left) / 30;
+    const y = (amount, max) => bottom - amount / max * (bottom - plotTop);
+    const linePath = (month, max) => month.cumulative.map((value, index) => `${index ? 'L' : 'M'} ${x(index + 1).toFixed(1)} ${y(value, max).toFixed(1)}`).join(' ');
+    const axisLabel = value => value === 0 ? '0' : value >= 10000 ? `${value / 10000}万` : `${value / 1000}千`;
+    const updateCategory = () => {
+      for (const month of series) {
+        let sum = 0;
+        month.cumulative = Array.from({length:month.last}, (_, index) => {
+          sum += month.entries.filter(entry => entry.day === index + 1 && (selectedCategory === 'すべて' || entry.category === selectedCategory)).reduce((total, entry) => total + entry.amount, 0);
+          return sum;
+        });
+      }
+      const current = series[0].cumulative.at(-1);
+      const previous = series[1].cumulative.at(-1);
+      const difference = current - previous;
+      const subject = selectedCategory === 'すべて' ? '支出' : selectedCategory;
+      document.getElementById('summaryLabel').textContent = selectedCategory === 'すべて' ? '合計' : `${selectedCategory}の合計`;
+      document.getElementById('monthTotal').textContent = yen(current);
+      document.getElementById('monthChange').textContent = `10月より ${difference >= 0 ? '+' : '−'}${yen(Math.abs(difference))}`;
+      document.getElementById('insightText').textContent = difference === 0
+        ? `月末で比べると、11月と10月の${subject}は同じ金額です。`
+        : `月末で比べると、11月の${subject}は10月より ${yen(Math.abs(difference))} ${difference > 0 ? '多く' : '少なく'}使っています。`;
+      document.getElementById('detailHeading').textContent = selectedCategory === 'すべて' ? '11月の明細' : `11月の${selectedCategory}の明細`;
+      const recent = series[0].entries.filter(entry => selectedCategory === 'すべて' || entry.category === selectedCategory).reverse().slice(0, 3);
+      document.getElementById('detailList').innerHTML = recent.map(entry => `
+        <div class="group-title">2026/11/${String(entry.day).padStart(2,'0')}</div>
+        <div class="card list"><div class="expense-row"><div class="icon-badge">${icons[entry.category]}</div><div class="expense-main"><div class="expense-title">${entry.title}</div><div class="expense-meta">11/${entry.day} ・ ${entry.category}</div></div><div class="expense-amount">${yen(entry.amount)}</div></div></div>
+      `).join('') || '<div class="card empty">このカテゴリの支出はありません</div>';
+      chart.setAttribute('aria-label', `2026年9月から11月の${subject}の累計を日付ごとに比較した折れ線グラフ`);
+      draw();
+    };
+    const readout = () => {
+      document.getElementById('selectedDay').textContent = `${selectedDay}日時点の累計`;
+      document.getElementById('dayValues').innerHTML = series.filter(month => visible.has(month.id)).map(month =>
+        `<div class="day-value" style="--series:${month.color}"><span>${month.label}</span><strong>${selectedDay <= month.last ? yen(month.cumulative[selectedDay - 1]) : '—'}</strong></div>`
+      ).join('') || '<span>表示する月を選択してください</span>';
+    };
+    const draw = () => {
+      const largest = Math.max(...series.map(month => month.cumulative.at(-1)));
+      const max = Math.max(10000, Math.ceil(largest / 20000) * 20000);
+      let svg = '<defs><linearGradient id="currentArea" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#20a39e" stop-opacity=".18"/><stop offset="1" stop-color="#20a39e" stop-opacity="0"/></linearGradient></defs>';
+      for (let index = 0; index <= 5; index++) {
+        const value = max * index / 5;
+        const yy = y(value, max);
+        svg += `<line class="chart-grid" x1="${left}" x2="${right}" y1="${yy}" y2="${yy}"/><text class="chart-axis" x="34" y="${yy + 4}" text-anchor="end">${axisLabel(value)}</text>`;
+      }
+      for (const day of [1,5,10,15,20,25,30]) svg += `<text class="chart-axis" x="${x(day)}" y="240" text-anchor="middle">${day}</text>`;
+      svg += '<text class="chart-axis" x="346" y="256" text-anchor="end">日</text>';
+      if (visible.has('nov')) {
+        const current = series[0];
+        svg += `<path class="chart-area" d="${linePath(current, max)} L ${x(current.last)} ${bottom} L ${x(1)} ${bottom} Z"/>`;
+      }
+      for (const month of [...series].reverse()) {
+        if (!visible.has(month.id)) continue;
+        svg += `<path class="chart-path" d="${linePath(month, max)}" stroke="${month.color}"/>`;
+      }
+      svg += `<line class="chart-guide" x1="${x(selectedDay)}" x2="${x(selectedDay)}" y1="${plotTop}" y2="${bottom}"/>`;
+      for (const month of series) {
+        if (!visible.has(month.id) || selectedDay > month.last) continue;
+        svg += `<circle class="chart-point" cx="${x(selectedDay)}" cy="${y(month.cumulative[selectedDay - 1], max)}" r="6" fill="${month.color}"/>`;
+      }
+      for (let day = 1; day <= 31; day++) svg += `<rect class="chart-hit" data-day="${day}" x="${x(day) - 8}" y="${plotTop}" width="16" height="${bottom - plotTop}"/>`;
+      chart.innerHTML = svg;
+      chart.querySelectorAll('[data-day]').forEach(hit => hit.addEventListener('click', () => { selectedDay = Number(hit.dataset.day); draw(); }));
+      readout();
+    };
+    document.querySelectorAll('.legend-button').forEach(button => button.addEventListener('click', () => {
+      const id = button.dataset.month;
+      if (visible.has(id)) visible.delete(id); else visible.add(id);
+      button.setAttribute('aria-pressed', String(visible.has(id)));
+      draw();
+    }));
+    document.querySelectorAll('.category-button').forEach(button => button.addEventListener('click', () => {
+      selectedCategory = button.dataset.category;
+      document.querySelectorAll('.category-button').forEach(chip => {
+        const active = chip === button;
+        chip.classList.toggle('active', active);
+        chip.setAttribute('aria-pressed', String(active));
+      });
+      updateCategory();
+    }));
+    updateCategory();
+  </script>
+</body>
+</html>
